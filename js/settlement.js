@@ -51,13 +51,14 @@ function stBlocksOf(cid, cfg, lines){
         if(!g.length){ const m=stMatchReceipt(lines,claimed,Number(s.amount)||0,d); if(m){ guids.add(m); claimed.add(m); } else virt+=Number(s.amount)||0; } });
       out.push({id, type:'bill', pid:p.id, label:p.name||'(project)', date:cfg.date[id]||last, ccs:names, guids, virt});
     }
-    const settled=sets.reduce((s,x)=>s+(Number(x.amount)||0),0), left=(Number(p.jvAmount)||0)-settled;
-    if((Number(p.jvAmount)||0)>0 && p.jvDate && left>1){
-      const id='j'+p.id; out.push({id, type:'jv', pid:p.id, label:'JV · '+(p.name||'')+(sets.length?' (balance)':''), date:cfg.date[id]||p.jvDate||'', ccs:names, amt:cfg.jvAmt[id]!=null?Number(cfg.jvAmt[id]):left, guids:new Set(), virt:0});
-    }
-    const stt=(typeof projStatus==='function')?projStatus(p):(p.status||'active'), ag=(typeof agAmt==='function')?(Number(agAmt(p))||0):0;
-    if((stt==='active'||stt==='onhold') && ag>0){
-      const rem=ag-Math.max(Number(p.jvAmount)||0, settled);   // what is still to be billed on the agreement
+    const settled=sets.reduce((s,x)=>s+(Number(x.amount)||0),0);
+    const stt=(typeof projStatus==='function')?projStatus(p):(p.status||'active'), ag=(typeof agAmt==='function')?(Number(agAmt(p))||0):0, jvA=Number(p.jvAmount)||0;
+    // The last two sections follow the WORK STATUS: completed → check pending (JV amount if known, else the agreement amount); active / on hold → running
+    if(stt==='completed'){
+      const base=jvA>0?jvA:ag, left=base-settled;
+      if(left>1){ const id='j'+p.id; out.push({id, type:'jv', pid:p.id, label:'Check pending · '+(p.name||'')+(sets.length?' (balance)':'')+(jvA>0?'':' · agreement amount, JV not received'), date:cfg.date[id]||p.jvDate||'', ccs:names, amt:cfg.jvAmt[id]!=null?Number(cfg.jvAmt[id]):left, guids:new Set(), virt:0}); }
+    } else if(stt==='active'||stt==='onhold'){
+      const rem=ag-Math.max(jvA, settled);   // what is still to be billed on the agreement
       if(rem>1){ const id='r'+p.id; out.push({id, type:'run', pid:p.id, label:'Running · '+(p.name||''), date:'', ccs:names, amt:cfg.jvAmt[id]!=null?Number(cfg.jvAmt[id]):rem, guids:new Set(), virt:0}); }
     }
   }
@@ -277,7 +278,7 @@ function stDraw(){
     ${cand.length?`<div class="card" style="padding:10px 12px;margin-bottom:14px;border-left:4px solid var(--amber);font-size:12px"><b>These receipts look like bills received, but no project is linked to them:</b>${cand.map(l=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border)"><span style="width:84px">${stD(l.d)}</span><span style="width:100px;text-align:right"><b>${stN(l.a)}</b></span><span style="flex:1;min-width:180px">${stE(l.t)} ${stE(l.n)} · ${stE(l.cc||'no cost centre')} · ${stE((l.nar||'').substring(0,80))}</span><button class="btn btn-sm btn-primary" onclick="stRecToBill('${stE(l.k)}')">Make a bill</button><button class="btn btn-sm" onclick="stNotBill('${stE(l.k)}')">Not a bill</button></div>`).join('')}</div>`:''}
     <div style="font-size:11px;color:var(--text3);margin-bottom:10px">Blocks are filled in this order: bills received → JVs / check pending → running works. Each takes his payments and the other receipts in date order until <b>payments − receipts ≈ its % of the amount</b> (whole transactions, within the tolerance); what one block leaves moves up to the next. Interest runs from each payment to the bill date (JVs and running works: to the date above). Click a block name to see and move its transactions. Estimated — his old payments have no cost centres. Read-only on Tally.</div>
     ${section('PART 1','Bills received','Money already received from the government · interest to the bill date','var(--navy)',bills,'No project of this contractor has a recorded settlement yet. Use ＋ Add block, or "Make a bill" on a receipt above.','Bills received')}
-    ${section('PART 2','JVs / check pending','JV received, money awaited · interest till '+stD(res.asOn),'#7a5a12',jvs,'No pending JV.','JVs / check pending')}
+    ${section('PART 2','JVs / check pending','every Completed work whose bill is not fully received (JV amount if known, else agreement amount) · interest till '+stD(res.asOn),'#7a5a12',jvs,'No completed work is waiting for a bill.','JVs / check pending')}
     ${section('PART 3','Running works','Remaining agreement amount (not yet billed) · interest till '+stD(res.asOn),'#1f6f5c',runs,'No running work with agreement amount left.','Running works')}
     ${newOpen.length||newRec.length?`<div class="card" style="padding:10px 12px;margin-bottom:14px;border-left:4px solid var(--amber);font-size:12px">🆕 ${newOpen.length} new open payment${newOpen.length===1?'':'s'} and ${newRec.length} new open receipt${newRec.length===1?'':'s'} since you last marked things seen (already placed by date). <button class="btn btn-sm" onclick="stSeen()">Mark all seen</button></div>`:''}
     <div class="card" style="padding:10px 14px;margin-bottom:14px;font-size:12px"><b>Check</b> · all payments ${stN(res.allPaid)} · other receipts ${stN(res.allOther)} · fetched into blocks (payments − receipts) ${stN(counted)} · open payments ${stN(res.openPayTotal)} · open receipts ${stN(res.openRecTotal)} · <span style="color:${Math.abs(chk)<0.5?'var(--green)':'var(--red)'};font-weight:700">difference ${stN(chk)}</span></div>
